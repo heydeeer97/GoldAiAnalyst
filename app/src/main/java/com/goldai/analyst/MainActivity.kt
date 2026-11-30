@@ -1,7 +1,11 @@
 package com.goldai.analyst
 
+import android.Manifest
 import android.annotation.SuppressLint
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color as AColor
+import android.os.Build
 import android.os.Bundle
 import android.webkit.WebChromeClient
 import android.webkit.WebView
@@ -48,9 +52,33 @@ private val BLUE = Color(0xFF55A6FF)
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
         window.statusBarColor = AColor.rgb(8, 13, 22)
         window.navigationBarColor = AColor.rgb(8, 13, 22)
-        setContent { GoldApp() }
+
+        // Android 13 и новее: запрашиваем разрешение на уведомления.
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(
+                arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                7001
+            )
+        }
+
+        // Запускаем фоновый мониторинг сигналов.
+        val serviceIntent = Intent(this, SignalMonitorService::class.java)
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            startForegroundService(serviceIntent)
+        } else {
+            startService(serviceIntent)
+        }
+
+        setContent {
+            GoldApp()
+        }
     }
 }
 
@@ -75,26 +103,71 @@ private fun GoldApp() {
         }
     }
 
-    MaterialTheme(colorScheme = darkColorScheme(primary = BLUE, background = BG, surface = PANEL)) {
-        Column(Modifier.fillMaxSize().background(BG).padding(horizontal = 16.dp)) {
+    MaterialTheme(
+        colorScheme = darkColorScheme(
+            primary = BLUE,
+            background = BG,
+            surface = PANEL
+        )
+    ) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .background(BG)
+                .padding(horizontal = 16.dp)
+        ) {
             Spacer(Modifier.height(18.dp))
-            Text("GOLD AI ANALYST", color = BLUE, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-            Text("XAU / USD", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
-            Text("Biquote • Live Gold • автообновление 2 сек • свайп вниз вручную", color = MUTED, fontSize = 11.sp)
+
+            Text(
+                "GOLD AI ANALYST",
+                color = BLUE,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold
+            )
+
+            Text(
+                "XAU / USD",
+                color = Color.White,
+                fontSize = 25.sp,
+                fontWeight = FontWeight.Bold
+            )
+
+            Text(
+                "Biquote • Live Gold • автообновление 2 сек • свайп вниз вручную",
+                color = MUTED,
+                fontSize = 11.sp
+            )
+
             Spacer(Modifier.height(16.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 listOf("Обзор", "График", "История").forEach { name ->
                     Box(
-                        Modifier.weight(1f)
-                            .background(if (tab == name) BLUE.copy(alpha = .18f) else PANEL, RoundedCornerShape(12.dp))
-                            .clickable { tab = name }.padding(vertical = 12.dp),
+                        Modifier
+                            .weight(1f)
+                            .background(
+                                if (tab == name) BLUE.copy(alpha = .18f)
+                                else PANEL,
+                                RoundedCornerShape(12.dp)
+                            )
+                            .clickable { tab = name }
+                            .padding(vertical = 12.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(name, color = if (tab == name) BLUE else MUTED, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            name,
+                            color = if (tab == name) BLUE else MUTED,
+                            fontWeight = FontWeight.SemiBold
+                        )
                     }
                 }
             }
+
             Spacer(Modifier.height(14.dp))
+
             when (tab) {
                 "Обзор" -> Overview(data, error, refreshing) {
                     scope.launch {
@@ -109,15 +182,22 @@ private fun GoldApp() {
                         }
                     }
                 }
+
                 "График" -> {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf("15m", "1h").forEach { tf ->
-                            FilterChip(selected = timeframe == tf, onClick = { timeframe = tf }, label = { Text(tf.uppercase()) })
+                            FilterChip(
+                                selected = timeframe == tf,
+                                onClick = { timeframe = tf },
+                                label = { Text(tf.uppercase()) }
+                            )
                         }
                     }
+
                     Spacer(Modifier.height(10.dp))
                     CandleChart(timeframe)
                 }
+
                 else -> History(data)
             }
         }
@@ -125,7 +205,12 @@ private fun GoldApp() {
 }
 
 @Composable
-private fun Overview(data: JSONObject?, error: String, refreshing: Boolean, onRefresh: () -> Unit) {
+private fun Overview(
+    data: JSONObject?,
+    error: String,
+    refreshing: Boolean,
+    onRefresh: () -> Unit
+) {
     val signal = data?.optString("signal", "WAIT") ?: "WAIT"
     val price = data?.optDouble("price", 0.0) ?: 0.0
     val scores = data?.optJSONObject("scores")
@@ -136,6 +221,7 @@ private fun Overview(data: JSONObject?, error: String, refreshing: Boolean, onRe
     val targets = plan?.optJSONObject("take_profit")
     val risk = data?.optJSONObject("risk_filter")
     val m5 = data?.optJSONObject("m5_entry")
+
     val color = when (signal.uppercase()) {
         "BUY" -> GREEN
         "SELL" -> RED
@@ -148,123 +234,291 @@ private fun Overview(data: JSONObject?, error: String, refreshing: Boolean, onRe
 
     val scrollState = rememberScrollState()
     var pullDistance by remember { mutableStateOf(0f) }
-    val refreshThreshold = with(androidx.compose.ui.platform.LocalDensity.current) { 72.dp.toPx() }
+    val refreshThreshold =
+        with(androidx.compose.ui.platform.LocalDensity.current) {
+            72.dp.toPx()
+        }
 
-    val pullToRefreshConnection = remember(scrollState, refreshing, onRefresh, refreshThreshold) {
-        object : NestedScrollConnection {
-            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                // At the very top, capture a downward pull before the list consumes it.
-                if (scrollState.value == 0 && available.y > 0f && !refreshing) {
-                    pullDistance = (pullDistance + available.y).coerceAtMost(refreshThreshold * 1.5f)
-                    return Offset(0f, available.y)
-                }
-                return Offset.Zero
-            }
+    val pullToRefreshConnection =
+        remember(scrollState, refreshing, onRefresh, refreshThreshold) {
+            object : NestedScrollConnection {
+                override fun onPreScroll(
+                    available: Offset,
+                    source: NestedScrollSource
+                ): Offset {
+                    if (
+                        scrollState.value == 0 &&
+                        available.y > 0f &&
+                        !refreshing
+                    ) {
+                        pullDistance = (pullDistance + available.y)
+                            .coerceAtMost(refreshThreshold * 1.5f)
 
-            override suspend fun onPreFling(available: Velocity): Velocity {
-                if (pullDistance >= refreshThreshold && !refreshing) {
-                    pullDistance = 0f
-                    onRefresh()
-                } else {
-                    pullDistance = 0f
+                        return Offset(0f, available.y)
+                    }
+
+                    return Offset.Zero
                 }
-                return Velocity.Zero
+
+                override suspend fun onPreFling(
+                    available: Velocity
+                ): Velocity {
+                    if (pullDistance >= refreshThreshold && !refreshing) {
+                        pullDistance = 0f
+                        onRefresh()
+                    } else {
+                        pullDistance = 0f
+                    }
+
+                    return Velocity.Zero
+                }
             }
         }
-    }
 
     Column(
-        Modifier.fillMaxSize()
+        Modifier
+            .fillMaxSize()
             .nestedScroll(pullToRefreshConnection)
             .verticalScroll(scrollState)
             .padding(bottom = 12.dp)
     ) {
         if (refreshing || pullDistance > 0f) {
             Text(
-                if (refreshing) "Обновление анализа…" else "Потяни вниз и отпусти для обновления",
-                color = BLUE, fontSize = 11.sp,
-                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
+                if (refreshing) "Обновление анализа…"
+                else "Потяни вниз и отпусти для обновления",
+                color = BLUE,
+                fontSize = 11.sp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 8.dp)
             )
         }
-        if (error.isNotEmpty()) PanelCard { Text(error, color = RED) }
 
-        PanelCard {
-            Text("XAU/USD • ТЕКУЩАЯ ЦЕНА", color = MUTED, fontSize = 11.sp)
-            Text(fmt(price), color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold)
-            Text("Источник: Biquote", color = MUTED, fontSize = 11.sp)
-        }
-
-        Spacer(Modifier.height(10.dp))
-        PanelCard {
-            Text("ТОРГОВЫЙ СИГНАЛ", color = MUTED, fontSize = 11.sp)
-            Text(signal, color = color, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("BUY  $buy", color = GREEN, fontWeight = FontWeight.Bold)
-                Text("SELL  $sell", color = RED, fontWeight = FontWeight.Bold)
+        if (error.isNotEmpty()) {
+            PanelCard {
+                Text(error, color = RED)
             }
-            Text("Сигнал формируется только после прохождения фильтров риска и подтверждения M5.",
-                color = MUTED, fontSize = 10.sp)
+        }
+
+        PanelCard {
+            Text(
+                "XAU/USD • ТЕКУЩАЯ ЦЕНА",
+                color = MUTED,
+                fontSize = 11.sp
+            )
+
+            Text(
+                fmt(price),
+                color = Color.White,
+                fontSize = 30.sp,
+                fontWeight = FontWeight.Bold
+            )
+
+            Text(
+                "Источник: Biquote",
+                color = MUTED,
+                fontSize = 11.sp
+            )
         }
 
         Spacer(Modifier.height(10.dp))
+
         PanelCard {
-            Text("ТОРГОВЫЙ ПЛАН", color = MUTED, fontSize = 11.sp)
+            Text(
+                "ТОРГОВЫЙ СИГНАЛ",
+                color = MUTED,
+                fontSize = 11.sp
+            )
+
+            Text(
+                signal,
+                color = color,
+                fontSize = 30.sp,
+                fontWeight = FontWeight.ExtraBold
+            )
+
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    "BUY  $buy",
+                    color = GREEN,
+                    fontWeight = FontWeight.Bold
+                )
+
+                Text(
+                    "SELL  $sell",
+                    color = RED,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+
+            Text(
+                "Сигнал формируется только после прохождения фильтров риска и подтверждения M5.",
+                color = MUTED,
+                fontSize = 10.sp
+            )
+        }
+
+        Spacer(Modifier.height(10.dp))
+
+        PanelCard {
+            Text(
+                "ТОРГОВЫЙ ПЛАН",
+                color = MUTED,
+                fontSize = 11.sp
+            )
+
             if (plan != null && (signal == "BUY" || signal == "SELL")) {
                 val direction = plan.optString("direction", signal)
-                Text(direction, color = if (direction == "BUY") GREEN else RED,
-                    fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
-                InfoRow("ENTRY", fmt(plan.optDouble("entry", Double.NaN)))
-                InfoRow("STOP LOSS", fmt(plan.optDouble("stop_loss", Double.NaN)))
-                InfoRow("TAKE PROFIT 1", fmt(targets?.optDouble("tp1", Double.NaN)))
-                InfoRow("TAKE PROFIT 2", fmt(targets?.optDouble("tp2", Double.NaN)))
-                InfoRow("TAKE PROFIT 3", fmt(targets?.optDouble("tp3", Double.NaN)))
+
+                Text(
+                    direction,
+                    color = if (direction == "BUY") GREEN else RED,
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+
+                InfoRow(
+                    "ENTRY",
+                    fmt(plan.optDouble("entry", Double.NaN))
+                )
+
+                InfoRow(
+                    "STOP LOSS",
+                    fmt(plan.optDouble("stop_loss", Double.NaN))
+                )
+
+                InfoRow(
+                    "TAKE PROFIT 1",
+                    fmt(targets?.optDouble("tp1", Double.NaN))
+                )
+
+                InfoRow(
+                    "TAKE PROFIT 2",
+                    fmt(targets?.optDouble("tp2", Double.NaN))
+                )
+
+                InfoRow(
+                    "TAKE PROFIT 3",
+                    fmt(targets?.optDouble("tp3", Double.NaN))
+                )
+
                 InfoRow("RISK / REWARD", "1:1 / 1:2 / 1:3")
-                Text("Статус: ${plan.optString("status", "PROPOSED_NOT_EXECUTED")}",
-                    color = MUTED, fontSize = 10.sp)
+
+                Text(
+                    "Статус: ${plan.optString("status", "PROPOSED_NOT_EXECUTED")}",
+                    color = MUTED,
+                    fontSize = 10.sp
+                )
             } else {
-                Text("WAIT — подтверждённой точки входа сейчас нет",
-                    color = BLUE, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                Text("Приложение не будет подставлять выдуманные цены. Entry, Stop Loss и Take Profit появятся после подтверждения условий.",
-                    color = MUTED, fontSize = 12.sp)
+                Text(
+                    "WAIT — подтверждённой точки входа сейчас нет",
+                    color = BLUE,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold
+                )
+
+                Text(
+                    "Приложение не будет подставлять выдуманные цены. Entry, Stop Loss и Take Profit появятся после подтверждения условий.",
+                    color = MUTED,
+                    fontSize = 12.sp
+                )
+
                 if (m5 != null) {
                     InfoRow("M5", m5.optString("status", "—"))
                     InfoRow("M5 событие", m5.optString("event", "—"))
                 }
+
                 val reasons = risk?.optJSONArray("reasons")
+
                 if (reasons != null) {
                     for (i in 0 until reasons.length()) {
-                        Text("• ${reasons.optString(i)}", color = MUTED, fontSize = 11.sp)
+                        Text(
+                            "• ${reasons.optString(i)}",
+                            color = MUTED,
+                            fontSize = 11.sp
+                        )
                     }
                 }
             }
         }
 
         Spacer(Modifier.height(10.dp))
+
         PanelCard {
-            Text("ТРЕНД И СТРУКТУРА", color = MUTED, fontSize = 11.sp)
+            Text(
+                "ТРЕНД И СТРУКТУРА",
+                color = MUTED,
+                fontSize = 11.sp
+            )
+
             InfoRow("H1", data?.optString("trend_h1", "—") ?: "—")
             InfoRow("M15", data?.optString("trend_m15", "—") ?: "—")
-            InfoRow("Структура M15", data?.optString("structure_m15", "—") ?: "—")
-            InfoRow("Ликвидность", data?.optString("liquidity", "—") ?: "—")
+            InfoRow(
+                "Структура M15",
+                data?.optString("structure_m15", "—") ?: "—"
+            )
+            InfoRow(
+                "Ликвидность",
+                data?.optString("liquidity", "—") ?: "—"
+            )
         }
 
         Spacer(Modifier.height(10.dp))
+
         PanelCard {
-            Text("ИНДИКАТОРЫ", color = MUTED, fontSize = 11.sp)
-            InfoRow("RSI 14", indicators?.optDouble("rsi14")?.let { "%.2f".format(it) } ?: "—")
-            InfoRow("MACD histogram",
-                indicators?.optJSONObject("macd")?.optDouble("histogram")?.let { "%.4f".format(it) } ?: "—")
-            InfoRow("ATR 14", indicators?.optDouble("atr14")?.let { "%.4f".format(it) } ?: "—")
-            InfoRow("Volume ratio", indicators?.optDouble("volume_ratio")?.let { "%.2f".format(it) } ?: "—")
+            Text(
+                "ИНДИКАТОРЫ",
+                color = MUTED,
+                fontSize = 11.sp
+            )
+
+            InfoRow(
+                "RSI 14",
+                indicators?.optDouble("rsi14")
+                    ?.let { "%.2f".format(it) } ?: "—"
+            )
+
+            InfoRow(
+                "MACD histogram",
+                indicators?.optJSONObject("macd")
+                    ?.optDouble("histogram")
+                    ?.let { "%.4f".format(it) } ?: "—"
+            )
+
+            InfoRow(
+                "ATR 14",
+                indicators?.optDouble("atr14")
+                    ?.let { "%.4f".format(it) } ?: "—"
+            )
+
+            InfoRow(
+                "Volume ratio",
+                indicators?.optDouble("volume_ratio")
+                    ?.let { "%.2f".format(it) } ?: "—"
+            )
         }
 
         val reasons = data?.optJSONArray("reasons")
+
         if (reasons != null && reasons.length() > 0) {
             Spacer(Modifier.height(10.dp))
+
             PanelCard {
-                Text("ОБОСНОВАНИЕ", color = MUTED, fontSize = 11.sp)
+                Text(
+                    "ОБОСНОВАНИЕ",
+                    color = MUTED,
+                    fontSize = 11.sp
+                )
+
                 for (i in 0 until reasons.length()) {
-                    Text("• ${reasons.optString(i)}", color = Color.White, fontSize = 13.sp)
+                    Text(
+                        "• ${reasons.optString(i)}",
+                        color = Color.White,
+                        fontSize = 13.sp
+                    )
                 }
             }
         }
@@ -275,27 +529,57 @@ private fun Overview(data: JSONObject?, error: String, refreshing: Boolean, onRe
 private fun History(data: JSONObject?) {
     Column(Modifier.fillMaxSize()) {
         PanelCard {
-            Text("ИСТОРИЯ СИГНАЛОВ", color = MUTED, fontSize = 11.sp)
-            Text("История сделок пока не сохраняется.", color = Color.White)
-            Text("Текущий статус: ${data?.optString("signal", "нет данных") ?: "нет данных"}", color = BLUE)
+            Text(
+                "ИСТОРИЯ СИГНАЛОВ",
+                color = MUTED,
+                fontSize = 11.sp
+            )
+
+            Text(
+                "История сделок пока не сохраняется.",
+                color = Color.White
+            )
+
+            Text(
+                "Текущий статус: ${data?.optString("signal", "нет данных") ?: "нет данных"}",
+                color = BLUE
+            )
         }
     }
 }
 
 @Composable
-private fun PanelCard(content: @Composable ColumnScope.() -> Unit) {
+private fun PanelCard(
+    content: @Composable ColumnScope.() -> Unit
+) {
     Card(
         Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = PANEL)
-    ) { Column(Modifier.padding(16.dp), content = content) }
+    ) {
+        Column(
+            Modifier.padding(16.dp),
+            content = content
+        )
+    }
 }
 
 @Composable
 private fun InfoRow(label: String, value: String) {
-    Row(Modifier.fillMaxWidth().padding(top = 9.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(top = 9.dp),
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
         Text(label, color = MUTED, fontSize = 13.sp)
-        Text(value, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+
+        Text(
+            value,
+            color = Color.White,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold
+        )
     }
 }
 
@@ -303,8 +587,12 @@ private fun InfoRow(label: String, value: String) {
 @Composable
 private fun CandleChart(timeframe: String) {
     val context = LocalContext.current
+
     AndroidView(
-        modifier = Modifier.fillMaxWidth().height(520.dp).background(PANEL, RoundedCornerShape(14.dp)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(520.dp)
+            .background(PANEL, RoundedCornerShape(14.dp)),
         factory = {
             WebView(context).apply {
                 setBackgroundColor(AColor.rgb(17, 26, 40))
@@ -312,10 +600,22 @@ private fun CandleChart(timeframe: String) {
                 settings.domStorageEnabled = true
                 webChromeClient = WebChromeClient()
                 webViewClient = WebViewClient()
-                loadDataWithBaseURL("$ENGINE/", chartPage(timeframe), "text/html", "UTF-8", null)
+
+                loadDataWithBaseURL(
+                    "$ENGINE/",
+                    chartPage(timeframe),
+                    "text/html",
+                    "UTF-8",
+                    null
+                )
             }
         },
-        update = { it.evaluateJavascript("if(window.changeInterval){window.changeInterval('$timeframe');}", null) }
+        update = {
+            it.evaluateJavascript(
+                "if(window.changeInterval){window.changeInterval('$timeframe');}",
+                null
+            )
+        }
     )
 }
 
@@ -374,14 +674,22 @@ window.addEventListener('load',init);
 </script></body></html>
 """.trimIndent()
 
-private suspend fun getJson(address: String): JSONObject = withContext(Dispatchers.IO) {
-    val connection = URL(address).openConnection() as HttpURLConnection
-    connection.requestMethod = "GET"
-    connection.connectTimeout = 8000
-    connection.readTimeout = 8000
-    try {
-        JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
-    } finally {
-        connection.disconnect()
+private suspend fun getJson(address: String): JSONObject =
+    withContext(Dispatchers.IO) {
+        val connection =
+            URL(address).openConnection() as HttpURLConnection
+
+        connection.requestMethod = "GET"
+        connection.connectTimeout = 8000
+        connection.readTimeout = 8000
+
+        try {
+            JSONObject(
+                connection.inputStream.bufferedReader().use {
+                    it.readText()
+                }
+            )
+        } finally {
+            connection.disconnect()
+        }
     }
-}
